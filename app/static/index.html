@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<title>Замена лица в видео</title>
+<style>
+  :root{--bg:#111318;--card:#1b1e26;--line:#2c313d;--txt:#e8eaf0;--mut:#9aa1b2;--acc:#4f8cff;--ok:#2fbf71;--err:#ff5a5f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;padding:16px;padding-bottom:40px}
+  main{max-width:560px;margin:0 auto}
+  h1{font-size:22px;margin:4px 0 4px}
+  p.sub{color:var(--mut);margin:0 0 16px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  label.pick{display:flex;align-items:center;gap:12px;cursor:pointer}
+  label.pick input{display:none}
+  .thumb{width:72px;height:72px;border-radius:10px;background:#0c0e12;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px;overflow:hidden;flex:none}
+  .thumb img,.thumb video{width:100%;height:100%;object-fit:cover}
+  .pick b{display:block}
+  .pick span{color:var(--mut);font-size:13px;word-break:break-all}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  select{background:#0c0e12;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px}
+  .chk{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
+  .chk input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--acc)}
+  .consent{border-color:#5a4a1f;background:#221e12}
+  button{width:100%;padding:14px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-size:17px;font-weight:600}
+  button:disabled{opacity:.45}
+  button.sec{background:#2a2f3b}
+  .bar{height:10px;background:#0c0e12;border-radius:6px;overflow:hidden;margin:8px 0}
+  .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+  #status{font-size:15px}
+  .err{color:var(--err)} .ok{color:var(--ok)}
+  video#result{width:100%;border-radius:10px;background:#000;margin-top:8px;max-height:70vh}
+  details{color:var(--mut);font-size:14px} details input{width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--txt)}
+  small{color:var(--mut)}
+  a.dl{display:block;text-align:center;margin-top:10px;padding:13px;border-radius:12px;background:var(--ok);color:#fff;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>🎭 Замена лица в видео</h1>
+  <p class="sub">Обработка идёт только на вашем сервере. Файлы удаляются автоматически.</p>
+
+  <div class="card">
+    <label class="pick"><input type="file" id="video" accept="video/*">
+      <div class="thumb" id="vthumb">🎬</div><div><b>1. Видео</b><span id="vname">выберите ролик</span></div></label>
+  </div>
+  <div class="card">
+    <label class="pick"><input type="file" id="face" accept="image/*">
+      <div class="thumb" id="fthumb">🙂</div><div><b>2. Фото лица</b><span id="fname">чёткое фото анфас</span></div></label>
+  </div>
+
+  <div class="card">
+    <div class="row"><span>Какие лица менять:</span>
+      <select id="mode"><option value="all">все лица в кадре</option><option value="largest">только самое крупное</option></select></div>
+    <label class="chk"><input type="checkbox" id="sharpen"><span>Повысить резкость лица <small>(по умолчанию выкл.)</small></span></label>
+    <label class="chk"><input type="checkbox" id="watermark" checked><span>Метка «AI» в углу видео <small>(рекомендуется)</small></span></label>
+    <details><summary>API-токен (если сервер защищён)</summary><input id="token" type="password" autocomplete="off" placeholder="FS_API_TOKEN"></details>
+  </div>
+
+  <div class="card consent">
+    <label class="chk"><input type="checkbox" id="consent">
+      <span><b>У меня есть согласие людей в видео и на фото.</b><br><small>Не используйте для обмана, выдачи себя за другого человека и без согласия. Результат помечается как созданный ИИ.</small></span></label>
+  </div>
+
+  <button id="go" disabled>Заменить лицо</button>
+
+  <div class="card" id="progressCard" hidden style="margin-top:12px">
+    <div id="status">—</div>
+    <div class="bar"><i id="bar"></i></div>
+    <small id="detail"></small>
+    <video id="result" controls playsinline hidden></video>
+    <a class="dl" id="dl" hidden download>⬇ Скачать видео</a>
+    <button class="sec" id="again" hidden style="margin-top:10px">Новая замена</button>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tokenEl = $('token');
+tokenEl.value = localStorage.getItem('fs_token') || '';
+tokenEl.onchange = () => localStorage.setItem('fs_token', tokenEl.value.trim());
+const headers = () => tokenEl.value.trim() ? {'Authorization': 'Bearer ' + tokenEl.value.trim()} : {};
+let resultUrl = null, pollTimer = null;
+
+function preview(input, box, nameEl, isVideo){
+  input.onchange = () => {
+    const f = input.files[0]; if(!f) return;
+    nameEl.textContent = f.name + ' · ' + (f.size/1048576).toFixed(1) + ' МБ';
+    const url = URL.createObjectURL(f);
+    box.innerHTML = isVideo ? `<video src="${url}" muted playsinline></video>` : `<img src="${url}">`;
+    check();
+  };
+}
+preview($('video'), $('vthumb'), $('vname'), true);
+preview($('face'), $('fthumb'), $('fname'), false);
+$('consent').onchange = check;
+function check(){ $('go').disabled = !($('video').files[0] && $('face').files[0] && $('consent').checked); }
+
+function setStatus(text, pct, cls){
+  $('progressCard').hidden = false;
+  $('status').textContent = text; $('status').className = cls || '';
+  if(pct != null) $('bar').style.width = Math.round(pct*100) + '%';
+}
+
+$('go').onclick = () => {
+  const fd = new FormData();
+  fd.append('video', $('video').files[0]);
+  fd.append('face', $('face').files[0]);
+  fd.append('consent', $('consent').checked);
+  fd.append('mode', $('mode').value);
+  fd.append('sharpen', $('sharpen').checked);
+  fd.append('watermark', $('watermark').checked);
+  $('go').disabled = true; $('result').hidden = true; $('dl').hidden = true; $('again').hidden = true; $('detail').textContent = '';
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/swap');
+  for (const [k,v] of Object.entries(headers())) xhr.setRequestHeader(k, v);
+  xhr.upload.onprogress = e => { if(e.lengthComputable) setStatus('Загрузка… ' + Math.round(100*e.loaded/e.total) + '%', e.loaded/e.total); };
+  xhr.onload = () => {
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch(e){}
+    if (xhr.status >= 200 && xhr.status < 300) { setStatus('В очереди…', 0); poll(data.id); }
+    else fail(data.detail || ('Ошибка ' + xhr.status));
+  };
+  xhr.onerror = () => fail('Нет связи с сервером');
+  xhr.send(fd);
+};
+
+async function poll(id){
+  try{
+    const r = await fetch('/api/jobs/' + id, {headers: headers()});
+    const j = await r.json();
+    if(!r.ok) return fail(j.detail || ('Ошибка ' + r.status));
+    if(j.status === 'queued') setStatus('В очереди' + (j.queue_position ? ' (место ' + j.queue_position + ')' : '') + '…', 0);
+    else if(j.status === 'processing') setStatus('Обработка… ' + Math.round(j.progress*100) + '%', j.progress);
+    else if(j.status === 'error') return fail(j.error || 'Ошибка обработки');
+    else if(j.status === 'done') return done(id, j);
+    pollTimer = setTimeout(() => poll(id), 1500);
+  }catch(e){ pollTimer = setTimeout(() => poll(id), 3000); }
+}
+
+async function done(id, j){
+  setStatus('Скачиваю результат…', 1);
+  const r = await fetch('/api/jobs/' + id + '/result', {headers: headers()});
+  if(!r.ok) return fail('Не удалось скачать результат');
+  const blob = await r.blob();
+  if(resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = URL.createObjectURL(blob);
+  setStatus('Готово ✓', 1, 'ok');
+  const s = j.stats || {};
+  const mins = Math.max(1, Math.round((j.expires*1000 - Date.now())/60000));
+  $('detail').textContent = `Кадров: ${s.frames ?? '?'}, с лицом: ${s.frames_with_faces ?? '?'}, время: ${s.seconds ?? '?'} с, ${(blob.size/1048576).toFixed(1)} МБ. На сервере удалится через ~${mins} мин.`;
+  $('result').src = resultUrl; $('result').hidden = false;
+  $('dl').href = resultUrl; $('dl').download = 'faceswap_AI_' + id.slice(0,8) + '.mp4'; $('dl').hidden = false;
+  $('again').hidden = false; check();
+}
+function fail(msg){ setStatus('Ошибка: ' + msg, null, 'err'); $('again').hidden = false; check(); }
+$('again').onclick = () => { $('progressCard').hidden = true; $('bar').style.width = '0'; check(); window.scrollTo(0,0); };
+</script>
+</body>
+</html>

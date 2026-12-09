@@ -1,0 +1,41 @@
+# GPU:  docker compose up -d --build
+# CPU:  docker compose --profile cpu up -d --build faceswap-cpu
+services:
+  faceswap:
+    build: { context: ., dockerfile: Dockerfile }
+    image: faceswap-server:gpu
+    ports: ["8000:8000"]
+    volumes:
+      - ./models:/app/models:ro
+    tmpfs:
+      - /tmp/faceswap:size=8g     # загрузки и результаты живут только в RAM-диске контейнера
+    environment:
+      FS_DEVICE: cuda
+      FS_API_TOKEN: ${FS_API_TOKEN:-}
+      FS_JOB_TTL_S: ${FS_JOB_TTL_S:-3600}
+      FS_MAX_UPLOAD_MB: ${FS_MAX_UPLOAD_MB:-200}
+      FS_MAX_DURATION_S: ${FS_MAX_DURATION_S:-120}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  faceswap-cpu:
+    profiles: ["cpu"]
+    build: { context: ., dockerfile: Dockerfile.cpu }
+    image: faceswap-server:cpu
+    ports: ["8000:8000"]
+    volumes:
+      - ./models:/app/models:ro
+    tmpfs:
+      - /tmp/faceswap:size=4g
+    environment:
+      FS_DEVICE: cpu
+      FS_API_TOKEN: ${FS_API_TOKEN:-}
+      FS_JOB_TTL_S: ${FS_JOB_TTL_S:-3600}
+      FS_MAX_DURATION_S: ${FS_MAX_DURATION_S:-30}
+    restart: unless-stopped

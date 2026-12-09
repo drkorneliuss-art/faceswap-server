@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+models/
+data/
+e2e-run/
+*.onnx
+*.zip
+*.mp4
+!docs/*.gif
+.env

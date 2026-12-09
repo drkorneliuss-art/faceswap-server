@@ -1,0 +1,3 @@
+-r requirements.txt
+# CUDA 12.8 + cuDNN 9 (см. Dockerfile: nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04)
+onnxruntime-gpu==1.26.0
